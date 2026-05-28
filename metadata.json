@@ -1,0 +1,8 @@
+{
+  "name": "Santo Vôlei",
+  "description": "Gestor de Sport Club e Matchmaking Inteligente, controle de presença semanal, balanceamento avançado de times e ranking de eficiência individual (ELO).",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

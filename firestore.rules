@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Player schema validation helper
+    function isValidPlayer(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (data.email is string)
+        && (data.dataNascimento is string)
+        && (data.position is string)
+        && (data.position2 is string || data.position2 == null)
+        && data.jerseyNumber is number
+        && (data.financialStatus == 'paid' || data.financialStatus == 'pending')
+        && (data.lastPaymentDate is string || data.lastPaymentDate == null)
+        && data.saque is number
+        && data.ataque is number
+        && data.defesa is number
+        && data.levantamento is number
+        && data.bonus is number
+        && data.elo is number
+        && data.gamesPlayed is number
+        && data.wins is number
+        && data.losses is number
+        && data.present is bool
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
+    // Match schema validation helper
+    function isValidMatch(data) {
+      return data.teamA is list && data.teamB is list
+        && data.status is string && (data.status == 'pending' || data.status == 'finished')
+        && data.scoreA is number
+        && data.scoreB is number;
+    }
+
+    // Allow globally reading players and matches for real-time leaderboards, games list, and presence list.
+    match /players/{playerId} {
+      allow read, write: if true;
+    }
+
+    match /matches/{matchId} {
+      allow read, write: if true;
+    }
+  }
+}

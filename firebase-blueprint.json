@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "player": {
+      "title": "Player",
+      "description": "Atleta do Santo Vôlei",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "dataNascimento": { "type": "string", "format": "date" },
+        "position": { "type": "string" },
+        "position2": { "type": "string" },
+        "jerseyNumber": { "type": "number" },
+        "financialStatus": { "type": "string", "enum": ["paid", "pending"] },
+        "lastPaymentDate": { "type": "string", "format": "date", "nullable": true },
+        "saque": { "type": "number" },
+        "ataque": { "type": "number" },
+        "defesa": { "type": "number" },
+        "levantamento": { "type": "number" },
+        "bonus": { "type": "number" },
+        "elo": { "type": "number" },
+        "gamesPlayed": { "type": "number" },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "present": { "type": "boolean" },
+        "presenceMarkedAt": { "type": "number", "nullable": true },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "dataNascimento", "position", "jerseyNumber", "financialStatus", "saque", "ataque", "defesa", "levantamento"]
+    },
+    "match": {
+      "title": "Match",
+      "description": "Partidas criadas e histórico de rodadas no Santo Vôlei",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "teamA": { "type": "array" },
+        "teamB": { "type": "array" },
+        "teamASetters": { "type": "array", "nullable": true },
+        "teamBSetters": { "type": "array", "nullable": true },
+        "scoreA": { "type": "number" },
+        "scoreB": { "type": "number" },
+        "status": { "type": "string" },
+        "winner": { "type": "string", "nullable": true },
+        "eloChanges": { "type": "object" },
+        "roleAssignments": { "type": "object", "nullable": true },
+        "anomalies": { "type": "array", "nullable": true },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamA", "teamB", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": "player",
+      "description": "Todos os atletas cadastrados e suas métricas"
+    },
+    "/matches/{matchId}": {
+      "schema": "match",
+      "description": "Listagem e histórico das partidas"
+    }
+  }
+}
