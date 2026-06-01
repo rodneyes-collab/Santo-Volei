@@ -56,7 +56,11 @@ export async function loginWithGoogle() {
     }
     
     return user;
-  } catch (error) {
+  } catch (error: any) {
+    if (error.code === 'auth/popup-closed-by-user') {
+      console.warn('Google Auth Login: Popup closed by user.');
+      return null;
+    }
     console.error('Google Auth Login Error:', error);
     throw error;
   }
