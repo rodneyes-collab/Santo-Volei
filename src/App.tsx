@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, FormEvent, ChangeEvent } from 'react';
 import {
   Users,
   Trophy,
@@ -116,6 +116,17 @@ export default function App() {
   const [formBonus, setFormBonus] = useState(0);
   const [formIsAdmin, setFormIsAdmin] = useState(false);
 
+  // Backup states
+  const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' | 'info' | null }>({
+    message: '',
+    type: null
+  });
+  const [playersBackupMetadata, setPlayersBackupMetadata] = useState<{ count: number; dateStr: string; timestamp: number | null }>({
+    count: 0,
+    dateStr: '',
+    timestamp: null
+  });
+
   // Dynamic Wednesday calculator
   const getNextWednesdayDate = () => {
     const today = new Date();
@@ -211,6 +222,11 @@ export default function App() {
       unsubAuth();
     };
   }, []);
+
+  // Update backup metadata whenever player list updates
+  useEffect(() => {
+    updateBackupMetadata();
+  }, [players]);
 
   // Sync Score input when active match changes
   useEffect(() => {
@@ -625,6 +641,238 @@ export default function App() {
     });
   };
 
+  // Backup and Restore utilities
+  const triggerNotification = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => {
+      setNotification({ message: '', type: null });
+    }, 4000);
+  };
+
+  const updateBackupMetadata = () => {
+    const raw = localStorage.getItem('santo_volei_players_backup');
+    const ts = localStorage.getItem('santo_volei_backup_timestamp');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const timestamp = ts ? parseInt(ts, 10) : null;
+          let dateStr = '';
+          if (timestamp) {
+            dateStr = new Date(timestamp).toLocaleString('pt-BR');
+          }
+          setPlayersBackupMetadata({
+            count: parsed.length,
+            dateStr,
+            timestamp
+          });
+          return;
+        }
+      } catch (e) {
+        console.error('Error parsing backup', e);
+      }
+    }
+    setPlayersBackupMetadata({ count: 0, dateStr: '', timestamp: null });
+  };
+
+  const handleBackupLocalStorage = () => {
+    if (players.length === 0) {
+      triggerNotification('Sem sócios para fazer backup!', 'error');
+      return;
+    }
+    localStorage.setItem('santo_volei_players_backup', JSON.stringify(players));
+    localStorage.setItem('santo_volei_backup_timestamp', Date.now().toString());
+    updateBackupMetadata();
+    triggerNotification('Backup realizado com sucesso no seu navegador!');
+  };
+
+  const handleRestoreLocalStorage = () => {
+    const raw = localStorage.getItem('santo_volei_players_backup');
+    if (!raw) {
+      triggerNotification('Nenhum backup encontrado no navegador!', 'error');
+      return;
+    }
+
+    try {
+      const backupPlayers = JSON.parse(raw) as Player[];
+      if (!Array.isArray(backupPlayers) || backupPlayers.length === 0) {
+        triggerNotification('O backup no navegador está vazio ou corrompido!', 'error');
+        return;
+      }
+
+      setConfirmDialog({
+        isOpen: true,
+        title: "Restaurar Backup",
+        message: `Deseja restaurar ${backupPlayers.length} sócios a partir do backup salvo no navegador? Eles serão criados ou atualizados no banco de dados.`,
+        confirmText: "Sim, Restaurar",
+        cancelText: "Voltar",
+        onConfirm: async () => {
+          setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+          setIsProcessing(true);
+          setProcessingMessage(`Iniciando restauração de ${backupPlayers.length} sócios...`);
+          
+          try {
+            let count = 0;
+            for (const p of backupPlayers) {
+              setProcessingMessage(`Restaurando: ${p.name} (${count + 1}/${backupPlayers.length})`);
+              
+              await addOrUpdatePlayer({
+                id: p.id,
+                name: p.name,
+                email: p.email,
+                dataNascimento: p.dataNascimento,
+                position: p.position,
+                position2: p.position2,
+                jerseyNumber: p.jerseyNumber,
+                financialStatus: p.financialStatus,
+                lastPaymentDate: p.lastPaymentDate,
+                saque: p.saque,
+                ataque: p.ataque,
+                defesa: p.defesa,
+                levantamento: p.levantamento,
+                bonus: p.bonus,
+                elo: p.elo,
+                gamesPlayed: p.gamesPlayed,
+                wins: p.wins,
+                losses: p.losses,
+                present: p.present,
+                confirmedNo: p.confirmedNo,
+                presenceMarkedAt: p.presenceMarkedAt,
+                isAdmin: p.isAdmin || false
+              });
+              count++;
+            }
+            triggerNotification(`${count} sócios restaurados com sucesso!`);
+          } catch (err) {
+            console.error('Erro na restauração:', err);
+            triggerNotification('Ocorreu um erro ao restaurar os sócios.', 'error');
+          } finally {
+            setIsProcessing(false);
+            setProcessingMessage('');
+          }
+        }
+      });
+    } catch (e) {
+      console.error(e);
+      triggerNotification('Erro ao processar as informações de backup.', 'error');
+    }
+  };
+
+  const handleExportJSON = () => {
+    if (players.length === 0) {
+      triggerNotification('Sem sócios para exportar!', 'error');
+      return;
+    }
+    
+    try {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(players, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      
+      const today = new Date().toISOString().split('T')[0];
+      downloadAnchor.setAttribute("download", `backup_socios_santo_volei_${today}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      
+      localStorage.setItem('santo_volei_players_backup', JSON.stringify(players));
+      localStorage.setItem('santo_volei_backup_timestamp', Date.now().toString());
+      updateBackupMetadata();
+
+      triggerNotification('Arquivo de backup JSON criado e baixado com sucesso!');
+    } catch (err) {
+      console.error(err);
+      triggerNotification('Erro ao exportar arquivo de backup.', 'error');
+    }
+  };
+
+  const handleImportJSON = (e: ChangeEvent<HTMLInputElement>) => {
+    const fileReader = new FileReader();
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    fileReader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (!Array.isArray(parsed)) {
+          triggerNotification('O formato do arquivo JSON de backup está incorreto!', 'error');
+          return;
+        }
+
+        if (parsed.length > 0) {
+          const sample = parsed[0];
+          if (!sample.name || !sample.position) {
+            triggerNotification('Arquivo Inválido: Falta campos essenciais como Nome ou Posição.', 'error');
+            return;
+          }
+        }
+
+        setConfirmDialog({
+          isOpen: true,
+          title: "Importar Arquivo Backup",
+          message: `Deseja importar ${parsed.length} sócios do arquivo "${file.name}" para o banco de dados?`,
+          confirmText: "Sim, Importar",
+          cancelText: "Voltar",
+          onConfirm: async () => {
+            setConfirmDialog(prev => ({ ...prev, isOpen: false }));
+            setIsProcessing(true);
+            setProcessingMessage(`Iniciando importação de ${parsed.length} sócios...`);
+
+            try {
+              let count = 0;
+              for (const p of parsed) {
+                setProcessingMessage(`Importando: ${p.name} (${count + 1}/${parsed.length})`);
+                await addOrUpdatePlayer({
+                  id: p.id,
+                  name: p.name,
+                  email: p.email,
+                  dataNascimento: p.dataNascimento,
+                  position: p.position,
+                  position2: p.position2 || null,
+                  jerseyNumber: p.jerseyNumber,
+                  financialStatus: p.financialStatus,
+                  lastPaymentDate: p.lastPaymentDate || null,
+                  saque: p.saque || 2,
+                  ataque: p.ataque || 2,
+                  defesa: p.defesa || 2,
+                  levantamento: p.levantamento || 2,
+                  bonus: p.bonus || 0,
+                  elo: p.elo ?? 1000,
+                  gamesPlayed: p.gamesPlayed ?? 0,
+                  wins: p.wins ?? 0,
+                  losses: p.losses ?? 0,
+                  present: p.present ?? false,
+                  confirmedNo: p.confirmedNo ?? false,
+                  presenceMarkedAt: p.presenceMarkedAt || null,
+                  isAdmin: p.isAdmin || false
+                });
+                count++;
+              }
+              
+              localStorage.setItem('santo_volei_players_backup', JSON.stringify(parsed));
+              localStorage.setItem('santo_volei_backup_timestamp', Date.now().toString());
+              updateBackupMetadata();
+
+              triggerNotification(`${count} sócios importados com sucesso!`);
+            } catch (err) {
+              console.error('Erro na importação:', err);
+              triggerNotification('Erro ao salvar os sócios importados no banco de dados.', 'error');
+            } finally {
+              setIsProcessing(false);
+              setProcessingMessage('');
+              e.target.value = '';
+            }
+          }
+        });
+      } catch (err) {
+        console.error(err);
+        triggerNotification('Erro ao processar o arquivo JSON de backup.', 'error');
+      }
+    };
+
+    fileReader.readAsText(file);
+  };
+
   const openAddPlayerModal = () => {
     setPlayerToEdit(null);
     setFormName('');
@@ -815,6 +1063,27 @@ export default function App() {
                 ? 'Lembrete do WhatsApp copiado!' 
                 : 'Link do App copiado com sucesso!'}
             </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Toast Notification for backups */}
+      <AnimatePresence>
+        {notification.message && (
+          <motion.div
+            initial={{ opacity: 0, y: -50 }}
+            animate={{ opacity: 1, y: 16 }}
+            exit={{ opacity: 0, y: -50 }}
+            className={`fixed top-0 left-1/2 -translate-x-1/2 z-55 px-6 py-3 rounded-full font-bold shadow-lg flex items-center space-x-2 border border-black/10 text-black ${
+              notification.type === 'error' ? 'bg-red-500' : notification.type === 'info' ? 'bg-blue-400' : 'bg-green-400'
+            }`}
+          >
+            {notification.type === 'error' ? (
+              <XCircle className="w-5 h-5 text-black" />
+            ) : (
+              <CheckCircle className="w-5 h-5 text-black" />
+            )}
+            <span>{notification.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1852,6 +2121,81 @@ export default function App() {
                 <Plus className="w-4 h-4" />
                 <span>Adicionar Atleta</span>
               </button>
+            </div>
+
+            {/* CONTAINER DE BACKUP E COPIA LOCAL */}
+            <div className="bg-white/5 p-6 border border-white/10 rounded-[2rem] shadow-[0_0_20px_rgba(255,255,255,0.02)] space-y-5">
+              <div>
+                <h3 className="text-xl font-black uppercase tracking-tight text-white font-display flex items-center gap-2">
+                  <Copy className="w-5 h-5 text-blue-500 animate-pulse" /> Cópia e Backup Local de Sócios (Local Host)
+                </h3>
+                <p className="text-white/60 text-xs mt-1 font-sans">
+                  Previna perdas e mantenha cópias de segurança de todos os sócios (atletas) em armazenamento local ou arquivo JSON diretamente em sua máquina.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Salvar no Navegador */}
+                <button
+                  type="button"
+                  onClick={handleBackupLocalStorage}
+                  className="bg-black/60 hover:bg-indigo-600/10 border border-white/10 hover:border-indigo-500/30 text-white font-mono text-xs uppercase tracking-wider py-4 px-4 rounded-xl transition flex flex-col items-center justify-center text-center gap-2.5 group"
+                >
+                  <Copy className="w-6 h-6 text-indigo-400 group-hover:scale-110 transition duration-300" />
+                  <span className="font-bold">Gerar Cópia Local</span>
+                  <span className="text-[10px] normal-case text-white/40 font-normal">Salvar no navegador</span>
+                </button>
+
+                {/* 2. Recuperar do Navegador */}
+                <button
+                  type="button"
+                  onClick={handleRestoreLocalStorage}
+                  className="bg-black/60 hover:bg-amber-600/10 border border-white/10 hover:border-amber-500/30 text-white font-mono text-xs uppercase tracking-wider py-4 px-4 rounded-xl transition flex flex-col items-center justify-center text-center gap-2.5 group"
+                >
+                  <Undo className="w-6 h-6 text-amber-400 group-hover:scale-110 transition duration-300" />
+                  <span className="font-bold">Restaurar Cópia</span>
+                  <span className="text-[10px] normal-case text-white/40 font-normal">Carregar do navegador</span>
+                </button>
+
+                {/* 3. Exportar arquivo JSON */}
+                <button
+                  type="button"
+                  onClick={handleExportJSON}
+                  className="bg-black/60 hover:bg-emerald-600/10 border border-white/10 hover:border-emerald-500/30 text-white font-mono text-xs uppercase tracking-wider py-4 px-4 rounded-xl transition flex flex-col items-center justify-center text-center gap-2.5 group"
+                >
+                  <Share2 className="w-6 h-6 text-emerald-400 group-hover:rotate-12 transition duration-300" />
+                  <span className="font-bold">Exportar JSON</span>
+                  <span className="text-[10px] normal-case text-white/40 font-normal">Baixar para o seu PC</span>
+                </button>
+
+                {/* 4. Importar arquivo JSON */}
+                <label className="bg-black/60 hover:bg-rose-600/10 border border-white/10 hover:border-rose-500/30 text-white font-mono text-xs uppercase tracking-wider py-4 px-4 rounded-xl transition flex flex-col items-center justify-center text-center gap-2.5 cursor-pointer group relative">
+                  <span className="flex flex-col items-center justify-center gap-2.5">
+                    <UserPlus className="w-6 h-6 text-rose-400 group-hover:scale-110 transition duration-300" />
+                    <span className="font-bold">Importar JSON</span>
+                    <span className="text-[10px] normal-case text-white/40 font-normal">Carregar do seu PC</span>
+                  </span>
+                  <input
+                    type="file"
+                    accept=".json"
+                    onChange={handleImportJSON}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {/* Status Indicator */}
+              <div className="bg-black/30 p-4 rounded-2xl border border-white/5 flex flex-col sm:flex-row items-center sm:justify-between text-xs font-mono text-white/50 gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 bg-indigo-500 rounded-full animate-pulse" />
+                  <span>Cópia em cache local: <strong className="text-white bg-white/5 px-2 py-0.5 rounded border border-white/10">{playersBackupMetadata.count || 0} sócios</strong></span>
+                </div>
+                {playersBackupMetadata.timestamp && (
+                  <div>
+                    Último backup: <strong className="text-white bg-white/5 px-2 py-0.5 rounded border border-white/10">{playersBackupMetadata.dateStr}</strong>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* BARRA DE PESQUISA */}
